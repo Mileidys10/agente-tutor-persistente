@@ -784,7 +784,7 @@
     el("badge-pendientes").textContent = `${pendientes.length} ${pendientes.length === 1 ? "pendiente" : "pendientes"}`;
 
     if (pendientes.length === 0) {
-      if (!cont.querySelector(".estado-vacio") || cont.querySelector("[data-pregunta-id]")) {
+      if (!cont.querySelector(".estado-vacio:not([data-cargando])") || cont.querySelector("[data-pregunta-id]")) {
         cont.replaceChildren(crearVacioPreguntas());
       }
       return;
