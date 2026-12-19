@@ -216,6 +216,36 @@ h3 {
   color: var(--err-text);
 }
 
+.aviso-visitante {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.aviso-visitante[hidden] {
+  display: none;
+}
+
+.aviso-visitante-texto {
+  margin: 0;
+  font-size: 0.94rem;
+  flex: 1 1 240px;
+}
+
+.btn-bloqueado-visitante:disabled,
+.btn-opcion.btn-bloqueado-visitante:disabled,
+.btn-interruptor.btn-bloqueado-visitante:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* ---- Botones ---- */
 .btn {
   display: inline-flex;
@@ -321,6 +351,13 @@ h3 {
 }
 
 /* ---- Rejilla principal ---- */
+.columna-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
 .rejilla-principal {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -336,6 +373,12 @@ h3 {
 
   .panel-ancho {
     grid-column: 1 / -1;
+  }
+
+  #seccion-estudiar .lista-preguntas {
+    max-height: 620px;
+    overflow-y: auto;
+    padding-right: 0.25rem;
   }
 }
 
@@ -864,7 +907,29 @@ textarea {
   }
 
   .rejilla-progreso.rejilla-progreso-5 {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .rejilla-progreso.rejilla-progreso-5 .kpi-caja:nth-child(-n+3) {
+    grid-column: span 2;
+  }
+
+  .rejilla-progreso.rejilla-progreso-5 .kpi-caja:nth-child(n+4) {
+    grid-column: span 3;
+  }
+}
+
+@media (max-width: 519px) {
+  .metricas-agente {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metricas-agente .metrica-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .rejilla-progreso-5 .kpi-caja:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -873,6 +938,7 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.65rem 0.75rem;
+  min-width: 0;
 }
 
 .kpi-caja dt {
@@ -1015,9 +1081,26 @@ textarea {
   flex: 1 1 180px;
 }
 
+.mazo-nombre-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .mazo-nombre {
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.codigo-inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.88em;
+  padding: 0.08rem 0.32rem;
+  border-radius: 4px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--ink);
 }
 
 .mazo-cifras {
@@ -1043,6 +1126,16 @@ textarea {
   background: var(--ok-bg);
   color: var(--ok-text);
   border-color: var(--ok-border);
+}
+
+.btn-interruptor:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.btn-interruptor.btn-bloqueado-visitante:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn-interruptor:hover:not(:disabled) {
@@ -1100,7 +1193,7 @@ textarea {
 
 /* ---- Diálogo Token ---- */
 .dialogo-token {
-  width: min(92vw, 460px);
+  width: min(92vw, 500px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0;
@@ -1122,8 +1215,27 @@ textarea {
 
 .dialogo-botones {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.dialogo-botones .btn {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .dialogo-cuerpo {
+    padding: 1rem;
+  }
+
+  .dialogo-botones .btn {
+    flex: 1 1 0;
+    padding: 0.5rem 0.45rem;
+    font-size: 0.85rem;
+  }
 }
 
 .mensaje-error {

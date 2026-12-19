@@ -7,8 +7,12 @@
   const CLAVE_STORAGE = "agente_tutor_token";
   const LETRAS = "ABCDEFGH";
   const INTERVALO_REFRESCO_MS = 5000;
+  const TITULO_SOLO_LECTURA =
+    "Modo lectura: solo la dueña puede guardar cambios. Introduce la clave para habilitar esta acción.";
 
   let tokenEnMemoria = "";
+  let accesoAbiertoVerificado = false;
+  let idIntervaloRefresco = null;
   let mazosCache = [];
   let temasCache = [];
   let coleccionesCache = [];
@@ -33,12 +37,84 @@
     return document.getElementById(id);
   }
 
-  // Crea un nodo HTML limpio y coloca su texto con textContent (nunca innerHTML) para mayor seguridad.
+  // Crea un nodo HTML limpio y coloca su texto con textContent para evitar XSS.
   function crear(etiqueta, clase, texto) {
     const nodo = document.createElement(etiqueta);
     if (clase) nodo.className = clase;
     if (texto !== undefined && texto !== null) nodo.textContent = String(texto);
     return nodo;
+  }
+
+  // Devuelve el conteo con concordancia singular/plural en español.
+  function pluralizar(n, singular, plural) {
+    return `${n} ${Number(n) === 1 ? singular : plural}`;
+  }
+
+  // Corrige formas tipo "3 tema(s)", "1 ficha(s) guardada(s)" o "los 1 tema" que llegan del backend.
+  function normalizarPluralesTexto(texto) {
+    if (texto === undefined || texto === null) return "";
+    let salida = String(texto);
+    salida = salida.replace(
+      /(\d+)\s+([A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)\((s|es)\)(?:\s+([A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)\((s|es)\))?/g,
+      (_, num, p1, suf1, p2, suf2) => {
+        const esUno = Number(num) === 1;
+        const w1 = esUno ? p1 : `${p1}${suf1}`;
+        if (p2) {
+          const w2 = esUno ? p2 : `${p2}${suf2}`;
+          return `${num} ${w1} ${w2}`;
+        }
+        return `${num} ${w1}`;
+      }
+    );
+    salida = salida.replace(/\(([0-9]+)\s+([A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)\((s|es)\)\)/g, (_, num, p1, suf1) => {
+      return `(${num} ${Number(num) === 1 ? p1 : `${p1}${suf1}`})`;
+    });
+    salida = salida.replace(/([A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)\((s|es)\)/g, (_, p1, suf1) => `${p1}${suf1}`);
+    salida = salida.replace(/\blos 1 tema\b/gi, (m) => (m[0] === "L" ? "El tema" : "el tema"));
+    salida = salida.replace(/\b1 respuestas\b/gi, "1 respuesta");
+    salida = salida.replace(/\b1 temas\b/gi, "1 tema");
+    salida = salida.replace(/\b1 preguntas\b/gi, "1 pregunta");
+    salida = salida.replace(/\b1 fallos\b/gi, "1 fallo");
+    salida = salida.replace(/\b1 aciertos\b/gi, "1 acierto");
+    return salida;
+  }
+
+  // Rellena un nodo convirtiendo fragmentos entre backticks en <code> sin usar HTML crudo.
+  function poblarTextoFormateado(nodo, texto) {
+    const limpio = normalizarPluralesTexto(texto);
+    nodo.replaceChildren();
+    if (!limpio) return;
+    const regex = /`([^`\n]+)`/g;
+    let ultimo = 0;
+    let coincidencia;
+    while ((coincidencia = regex.exec(limpio)) !== null) {
+      if (coincidencia.index > ultimo) {
+        nodo.appendChild(document.createTextNode(limpio.slice(ultimo, coincidencia.index)));
+      }
+      nodo.appendChild(crear("code", "codigo-inline", coincidencia[1]));
+      ultimo = regex.lastIndex;
+    }
+    if (ultimo < limpio.length) {
+      nodo.appendChild(document.createTextNode(limpio.slice(ultimo)));
+    }
+  }
+
+  // Crea un elemento y renderiza su texto con backticks inline y plurales corregidos.
+  function crearFormateado(etiqueta, clase, texto) {
+    const nodo = crear(etiqueta, clase);
+    poblarTextoFormateado(nodo, texto);
+    return nodo;
+  }
+
+  // Quita backticks simples en textos planos (como títulos o etiquetas cortas) y normaliza plurales.
+  function limpiarTextoPlano(texto) {
+    return normalizarPluralesTexto(texto).replace(/`([^`\n]+)`/g, "$1");
+  }
+
+  // Clasifica los temas dando prioridad al origen DevCards aunque el backend envíe tipo "nota".
+  function tipoEfectivoTema(t) {
+    if (t && t.origen === "devcards") return "devcard";
+    return (t && t.tipo) || "nota";
   }
 
   // Comprueba si el usuario tiene el cursor o foco del teclado dentro de un bloque para no interrumpirlo al refrescar.
@@ -73,6 +149,48 @@
     }
   }
 
+  // Determina si la interfaz debe comportarse en modo lectura (sin clave guardada ni acceso abierto confirmado).
+  function esModoVisitante() {
+    return !obtenerToken() && !accesoAbiertoVerificado;
+  }
+
+  // Aplica el estado visual y funcional de modo lectura al banner y a un botón concreto.
+  function aplicarEstadoBotonEscritura(btn, soloLectura) {
+    if (!btn) return;
+    if (btn.dataset.tituloOriginal === undefined) {
+      btn.dataset.tituloOriginal = btn.title || "";
+    }
+    if (soloLectura) {
+      btn.disabled = true;
+      btn.classList.add("btn-bloqueado-visitante");
+      btn.title = TITULO_SOLO_LECTURA;
+    } else {
+      btn.classList.remove("btn-bloqueado-visitante");
+      btn.title = btn.dataset.tituloOriginal || "";
+      btn.disabled = btn.dataset.bloqueadoPermanente === "1";
+    }
+  }
+
+  // Marca un botón dinámico como acción de escritura y sincroniza su estado con el modo visitante.
+  function marcarSoloEscritura(btn) {
+    if (!btn) return btn;
+    btn.dataset.requiereClave = "1";
+    aplicarEstadoBotonEscritura(btn, esModoVisitante());
+    return btn;
+  }
+
+  // Muestra u oculta el aviso de modo lectura y bloquea o habilita los controles que escriben.
+  function aplicarModoVisitante() {
+    const soloLectura = esModoVisitante();
+    const avisoVis = el("aviso-visitante");
+    if (avisoVis) {
+      avisoVis.hidden = !soloLectura;
+    }
+    for (const btn of document.querySelectorAll('[data-requiere-clave="1"]')) {
+      aplicarEstadoBotonEscritura(btn, soloLectura);
+    }
+  }
+
   // ---- Formato de fechas y etiquetas ----------------------------------------
   // Convierte una cadena ISO en UTC enviada por FastAPI a un objeto Date válido.
   function parsearFecha(iso) {
@@ -87,7 +205,17 @@
     return d ? formatoFechaHora.format(d) : "—";
   }
 
-  // Muestra cuánto falta o cuánto pasó desde una fecha ("en 45 s", "hace 2 min") para demostrar SM-2 en vivo.
+  // Convierte una fecha ISO ("2026-12-19") en formato "DD/MM".
+  function formatearDiaMes(fechaStr) {
+    const texto = String(fechaStr || "");
+    const partes = texto.slice(0, 10).split("-");
+    if (partes.length === 3 && partes[1] && partes[2]) {
+      return `${partes[2]}/${partes[1]}`;
+    }
+    return texto;
+  }
+
+  // Muestra cuánto falta o cuánto pasó desde una fecha ("en 45 s", "hace 2 min", "hace 3 días").
   function formatearRelativo(iso) {
     const d = parsearFecha(iso);
     if (!d) return "—";
@@ -96,12 +224,14 @@
       const atras = Math.abs(diffS);
       if (atras < 60) return `hace ${atras} s`;
       if (atras < 3600) return `hace ${Math.round(atras / 60)} min`;
-      return `hace ${Math.round(atras / 3600)} h`;
+      if (atras <= 48 * 3600) return `hace ${Math.round(atras / 3600)} h`;
+      return `hace ${pluralizar(Math.round(atras / 86400), "día", "días")}`;
     }
     if (diffS < 60) return `en ${diffS} s`;
     if (diffS < 3600) return `en ${Math.round(diffS / 60)} min`;
     if (diffS < 86400) return `en ${(diffS / 3600).toFixed(1)} h`;
-    return `en ${(diffS / 86400).toFixed(1)} días`;
+    const dias = Number((diffS / 86400).toFixed(1));
+    return `en ${dias} ${dias === 1 ? "día" : "días"}`;
   }
 
   // Elige el texto y color de la píldora según quién creó la pregunta (Gemini, DevCards o Motor local).
@@ -109,6 +239,28 @@
     if (fuente === "gemini") return { texto: "Gemini", clase: "pildora pildora-azul" };
     if (fuente === "devcards") return { texto: "DevCards", clase: "pildora pildora-ok" };
     return { texto: "Motor local", clase: "pildora pildora-neutra" };
+  }
+
+  // Convierte el identificador de evaluador del backend en etiqueta legible.
+  function formatearEvaluador(fuente) {
+    if (fuente === "gemini") return "Gemini";
+    if (fuente === "devcards") return "DevCards";
+    if (fuente === "local") return "Motor local";
+    return fuente || "Tutor";
+  }
+
+  // Devuelve el nombre visible con tildes correctas para cada tipo de entrada de la bitácora.
+  function etiquetaTipoBitacora(tipo) {
+    const mapa = {
+      evaluacion: "Evaluación",
+      decision: "Decisión",
+      reflexion: "Reflexión",
+      pregunta: "Pregunta",
+      sistema: "Sistema",
+      ciclo: "Ciclo",
+      error: "Error",
+    };
+    return mapa[tipo] || tipo || "Registro";
   }
 
   // Asigna color visual a cada tipo de evento de la bitácora del agente.
@@ -248,6 +400,8 @@
         return;
       }
       guardarToken(clave);
+      accesoAbiertoVerificado = !clave;
+      aplicarModoVisitante();
       const continuar = accionPendiente;
       cerrarDialogoToken();
       mostrarAvisoGlobal(clave ? "Clave verificada y guardada en este navegador." : "Acceso abierto verificado.");
@@ -321,7 +475,7 @@
       crear("span", `pildora ${esCorrecta ? "pildora-ok" : "pildora-aviso"}`, esCorrecta ? "Correcta" : "Por reforzar")
     );
     meta.appendChild(crear("span", "pildora pildora-neutra", `Nota: ${res.nota}/5`));
-    meta.appendChild(crear("span", "pildora pildora-azul", `Evaluado por: ${res.evaluado_por || "tutor"}`));
+    meta.appendChild(crear("span", "pildora pildora-azul", `Evaluado por: ${formatearEvaluador(res.evaluado_por)}`));
 
     const btnCerrar = crear("button", "btn btn-terciario", "Ocultar");
     btnCerrar.type = "button";
@@ -339,16 +493,17 @@
     const strongTema = crear("strong", "", "Tema: ");
     pTema.append(strongTema, document.createTextNode(res.tema || ""));
 
-    const pRetro = crear("p", "resultado-detalle", res.retroalimentacion || "");
+    const pRetro = crearFormateado("p", "resultado-detalle", res.retroalimentacion || "");
 
     const pEsperada = crear("p", "resultado-detalle");
     const strongEsp = crear("strong", "", "Respuesta esperada: ");
-    pEsperada.append(strongEsp, document.createTextNode(res.respuesta_esperada || ""));
+    const spanEsp = crearFormateado("span", "", res.respuesta_esperada || "");
+    pEsperada.append(strongEsp, spanEsp);
 
     const pSm2 = crear(
       "p",
       "resultado-sm2",
-      `Próximo repaso SM-2: ${formatearRelativo(res.proximo_repaso)} (${formatearFecha(res.proximo_repaso)}) · Intervalo: ${res.intervalo_dias} día(s) de estudio · Facilidad: ${Number(res.facilidad).toFixed(2)}`
+      `Próximo repaso SM-2: ${formatearRelativo(res.proximo_repaso)} (${formatearFecha(res.proximo_repaso)}) · Intervalo: ${pluralizar(res.intervalo_dias, "día", "días")} de estudio · Facilidad: ${Number(res.facilidad).toFixed(2)}`
     );
 
     caja.replaceChildren(cab, pTema, pRetro, pEsperada, pSm2);
@@ -370,6 +525,7 @@
 
   // Envía la letra elegida o el texto escrito a POST /api/preguntas/{id}/responder y muestra el resultado SM-2.
   async function enviarRespuesta(preguntaId, textoRespuesta, tarjetaNodo) {
+    if (esModoVisitante()) return;
     if (tarjetaNodo) {
       tarjetaNodo.dataset.enviando = "1";
       for (const ctrl of tarjetaNodo.querySelectorAll("button, textarea")) {
@@ -412,6 +568,7 @@
 
   // Llama a POST /api/preguntas/{id}/leida al pulsar "Ya la leí, hazme la pregunta" y transforma la tarjeta al instante.
   async function marcarTarjetaLeida(p, art, btn) {
+    if (esModoVisitante()) return;
     if (btn) btn.disabled = true;
     if (art) art.dataset.enviando = "1";
     try {
@@ -454,19 +611,19 @@
     hijos.push(cab);
 
     if (p.motivo) {
-      hijos.push(crear("p", "pregunta-motivo", `Por qué te la presento: ${p.motivo}`));
+      hijos.push(crear("p", "pregunta-motivo", `Por qué te la presento: ${limpiarTextoPlano(p.motivo)}`));
     }
 
     hijos.push(crear("h3", "lectura-titulo", lec.titulo || p.tema || `Tarjeta #${p.tema_id}`));
 
     if (lec.definicion) {
-      hijos.push(crear("p", "lectura-definicion", lec.definicion));
+      hijos.push(crearFormateado("p", "lectura-definicion", lec.definicion));
     }
 
     if (lec.analogia) {
       const bloqueAnalogia = crear("div", "lectura-bloque lectura-analogia");
       bloqueAnalogia.appendChild(crear("span", "lectura-etiqueta", "Piénsalo así"));
-      bloqueAnalogia.appendChild(crear("p", "lectura-cuerpo", lec.analogia));
+      bloqueAnalogia.appendChild(crearFormateado("p", "lectura-cuerpo", lec.analogia));
       hijos.push(bloqueAnalogia);
     }
 
@@ -479,7 +636,7 @@
     if (lec.idea_clave) {
       const bloqueIdea = crear("div", "lectura-bloque lectura-idea-clave");
       bloqueIdea.appendChild(crear("span", "lectura-etiqueta", "Idea clave"));
-      bloqueIdea.appendChild(crear("p", "lectura-cuerpo", lec.idea_clave));
+      bloqueIdea.appendChild(crearFormateado("p", "lectura-cuerpo", lec.idea_clave));
       hijos.push(bloqueIdea);
     }
 
@@ -489,6 +646,7 @@
     btn.addEventListener("click", () => {
       marcarTarjetaLeida(p, art, btn);
     });
+    marcarSoloEscritura(btn);
     acciones.appendChild(btn);
     hijos.push(acciones);
 
@@ -508,10 +666,10 @@
     hijos.push(cab);
 
     if (p.motivo) {
-      hijos.push(crear("p", "pregunta-motivo", `Por qué te lo pregunto: ${p.motivo}`));
+      hijos.push(crear("p", "pregunta-motivo", `Por qué te lo pregunto: ${limpiarTextoPlano(p.motivo)}`));
     }
 
-    const pTexto = crear("p", "pregunta-texto", p.texto);
+    const pTexto = crearFormateado("p", "pregunta-texto", p.texto);
     pTexto.tabIndex = -1;
     hijos.push(pTexto);
 
@@ -520,6 +678,7 @@
     const btnPista = crear("button", "btn btn-terciario", "Pedir pista");
     btnPista.type = "button";
     btnPista.addEventListener("click", async () => {
+      if (esModoVisitante()) return;
       btnPista.disabled = true;
       try {
         const res = await peticion(
@@ -527,18 +686,24 @@
           { method: "POST" },
           () => btnPista.click()
         );
-        cajaPista.textContent = res.pista;
+        poblarTextoFormateado(cajaPista, res.pista);
         cajaPista.hidden = false;
         btnPista.textContent = res.pistas_restantes > 0 ? `Otra pista (${res.pistas_restantes})` : "Sin más pistas";
-        if (res.pistas_restantes <= 0) btnPista.disabled = true;
+        if (res.pistas_restantes <= 0) {
+          btnPista.dataset.bloqueadoPermanente = "1";
+          btnPista.disabled = true;
+        }
       } catch (err) {
         if (err.status !== 401) {
           mostrarAvisoGlobal(err.message || "No se pudo obtener la pista.", true);
         }
       } finally {
-        if (btnPista.textContent !== "Sin más pistas") btnPista.disabled = false;
+        if (btnPista.dataset.bloqueadoPermanente !== "1" && !esModoVisitante()) {
+          btnPista.disabled = false;
+        }
       }
     });
+    marcarSoloEscritura(btnPista);
     const filaPista = crear("div", "tema-acciones");
     filaPista.appendChild(btnPista);
     hijos.push(filaPista, cajaPista);
@@ -552,10 +717,11 @@
         btn.type = "button";
         btn.dataset.letra = letra;
         btn.appendChild(crear("span", "opcion-letra", letra));
-        btn.appendChild(crear("span", "opcion-texto", opcionTexto));
+        btn.appendChild(crearFormateado("span", "opcion-texto", opcionTexto));
         btn.addEventListener("click", () => {
           enviarRespuesta(p.id, letra, art);
         });
+        marcarSoloEscritura(btn);
         grid.appendChild(btn);
       });
       hijos.push(grid);
@@ -576,11 +742,13 @@
       const fila = crear("div", "fila-acciones-form");
       const btn = crear("button", "btn btn-primario", "Enviar respuesta");
       btn.type = "submit";
+      marcarSoloEscritura(btn);
       fila.appendChild(btn);
 
       form.append(lbl, textarea, fila);
       form.addEventListener("submit", (ev) => {
         ev.preventDefault();
+        if (esModoVisitante()) return;
         const valor = textarea.value.trim();
         if (!valor) {
           textarea.focus();
@@ -662,7 +830,7 @@
     const recEl = el("brechas-recomendacion");
     const listaBrechas = el("lista-brechas");
     if (recEl && listaBrechas && brechas) {
-      recEl.textContent = brechas.recomendacion || "";
+      poblarTextoFormateado(recEl, brechas.recomendacion || "");
       const refItems = Array.isArray(brechas.en_refuerzo) ? brechas.en_refuerzo : [];
       if (refItems.length === 0) {
         listaBrechas.replaceChildren(crear("li", "texto-suave", "Sin temas en refuerzo guiado."));
@@ -671,7 +839,7 @@
           const li = crear("li", "item-compacto");
           li.appendChild(crear("strong", "", b.nombre));
           li.appendChild(
-            crear("span", "pildora pildora-aviso", `${b.fallos} fallo(s) · fac. ${Number(b.facilidad).toFixed(2)}`)
+            crear("span", "pildora pildora-aviso", `${pluralizar(b.fallos, "fallo", "fallos")} · fac. ${Number(b.facilidad).toFixed(2)}`)
           );
           return li;
         });
@@ -688,7 +856,7 @@
         const li = crear("li", "item-compacto");
         li.appendChild(crear("strong", "", d.tema));
         li.appendChild(
-          crear("span", "pildora pildora-aviso", `${d.fallos} fallo(s) · fac. ${Number(d.facilidad).toFixed(2)}`)
+          crear("span", "pildora pildora-aviso", `${pluralizar(d.fallos, "fallo", "fallos")} · fac. ${Number(d.facilidad).toFixed(2)}`)
         );
         return li;
       });
@@ -707,7 +875,9 @@
         li.appendChild(
           crear("span", `pildora ${nota >= 3 ? "pildora-ok" : "pildora-aviso"}`, `${nota}/5`)
         );
-        li.appendChild(crear("span", "item-compacto-detalle", `${h.retroalimentacion || h.texto || ""} · ${formatearFecha(h.fecha)}`));
+        li.appendChild(
+          crearFormateado("span", "item-compacto-detalle", `${h.retroalimentacion || h.texto || ""} · ${formatearFecha(h.fecha)}`)
+        );
         return li;
       });
       listaHist.replaceChildren(...nodos);
@@ -717,6 +887,7 @@
   // ---- Renderizado: Mis temas -----------------------------------------------
   // Envía DELETE /api/temas/{id} una vez confirmada la eliminación para borrar el tema y su historial.
   async function borrarTemaConfirmado(temaId) {
+    if (esModoVisitante()) return;
     try {
       await peticion(
         `/api/temas/${temaId}`,
@@ -734,6 +905,7 @@
   }
 
   async function posponerTema(t) {
+    if (esModoVisitante()) return;
     try {
       await peticion(
         `/api/temas/${t.id}/posponer`,
@@ -750,6 +922,7 @@
   }
 
   async function guardarEdicionTema(t, nombre, notas, ideaClave) {
+    if (esModoVisitante()) return;
     try {
       await peticion(
         `/api/temas/${t.id}`,
@@ -772,7 +945,7 @@
   // Muestra cada tema guardado con filtro, edición inline, posposición y confirmación de borrado.
   function renderizarTemas(temas, forzar = false) {
     temasCache = temas;
-    el("badge-temas").textContent = `${temas.length} ${temas.length === 1 ? "tema" : "temas"}`;
+    el("badge-temas").textContent = pluralizar(temas.length, "tema", "temas");
     const cont = el("lista-temas");
     if (!forzar && (contieneFoco(cont) || confirmandoBorradoId !== null || editandoTemaId !== null)) {
       return;
@@ -781,7 +954,7 @@
     const q = (el("filtro-temas") ? el("filtro-temas").value : "").trim().toLowerCase();
     const tipoFiltro = el("filtro-temas-tipo") ? el("filtro-temas-tipo").value : "";
     const filtrados = temas.filter((t) => {
-      if (tipoFiltro && (t.tipo || (t.origen === "devcards" ? "devcard" : "nota")) !== tipoFiltro) {
+      if (tipoFiltro && tipoEfectivoTema(t) !== tipoFiltro) {
         return false;
       }
       if (!q) return true;
@@ -822,7 +995,7 @@
 
       if (t.notas) {
         const resumen = t.notas.length > 220 ? `${t.notas.slice(0, 220)}…` : t.notas;
-        art.appendChild(crear("p", "tema-notas", resumen));
+        art.appendChild(crearFormateado("p", "tema-notas", resumen));
       }
 
       if (t.codigo) {
@@ -892,6 +1065,7 @@
         btnConfirmar.addEventListener("click", () => {
           borrarTemaConfirmado(t.id);
         });
+        marcarSoloEscritura(btnConfirmar);
         const btnCancelar = crear("button", "btn btn-terciario", "Cancelar");
         btnCancelar.type = "button";
         btnCancelar.addEventListener("click", () => {
@@ -903,21 +1077,26 @@
         const btnPosponer = crear("button", "btn btn-terciario", "Posponer 1d");
         btnPosponer.type = "button";
         btnPosponer.addEventListener("click", () => posponerTema(t));
+        marcarSoloEscritura(btnPosponer);
 
         const btnEditar = crear("button", "btn btn-terciario", "Editar");
         btnEditar.type = "button";
         btnEditar.addEventListener("click", () => {
+          if (esModoVisitante()) return;
           editandoTemaId = t.id;
           renderizarTemas(temasCache, true);
         });
+        marcarSoloEscritura(btnEditar);
 
         const btnBorrar = crear("button", "btn btn-terciario", "Borrar");
         btnBorrar.type = "button";
         btnBorrar.setAttribute("aria-label", `Borrar tema ${t.nombre}`);
         btnBorrar.addEventListener("click", () => {
+          if (esModoVisitante()) return;
           confirmandoBorradoId = t.id;
           renderizarTemas(temasCache, true);
         });
+        marcarSoloEscritura(btnBorrar);
         acciones.append(btnPosponer, btnEditar, btnBorrar);
       }
       art.appendChild(acciones);
@@ -929,6 +1108,7 @@
 
   // ---- Renderizado: Colecciones personalizadas ------------------------------
   async function alternarColeccion(col, btn) {
+    if (esModoVisitante()) return;
     const nuevo = !col.activa;
     btn.disabled = true;
     try {
@@ -944,7 +1124,7 @@
         mostrarAvisoGlobal(err.message || "No se pudo actualizar la colección.", true);
       }
     } finally {
-      btn.disabled = false;
+      if (!esModoVisitante()) btn.disabled = false;
     }
   }
 
@@ -970,6 +1150,7 @@
   }
 
   async function borrarColeccion(col) {
+    if (esModoVisitante()) return;
     try {
       await peticion(
         `/api/colecciones/${col.id}`,
@@ -989,7 +1170,7 @@
     coleccionesCache = cols;
     const badge = el("badge-colecciones");
     if (badge) {
-      badge.textContent = `${cols.length} ${cols.length === 1 ? "colección" : "colecciones"}`;
+      badge.textContent = pluralizar(cols.length, "colección", "colecciones");
     }
     const sel = el("tema-coleccion");
     if (sel && document.activeElement !== sel) {
@@ -1015,17 +1196,28 @@
     const nodos = cols.map((c) => {
       const fila = crear("div", "item-mazo");
       const info = crear("div", "mazo-info");
-      info.appendChild(crear("div", "mazo-nombre", c.nombre));
+      const nombreFila = crear("div", "mazo-nombre-fila");
+      nombreFila.appendChild(crear("span", "mazo-nombre", c.nombre));
+      nombreFila.appendChild(
+        crear("span", `pildora ${c.activa ? "pildora-ok" : "pildora-neutra"}`, c.activa ? "Activa" : "Pausada")
+      );
+      info.appendChild(nombreFila);
       const desc = c.descripcion ? `${c.descripcion} · ` : "";
       info.appendChild(
-        crear("div", "mazo-cifras", `${desc}${c.temas} ficha(s) · ${c.dominados} dominada(s)`)
+        crear(
+          "div",
+          "mazo-cifras",
+          `${desc}${pluralizar(c.temas, "ficha", "fichas")} · ${pluralizar(c.dominados, "dominada", "dominadas")}`
+        )
       );
 
       const acciones = crear("div", "tema-acciones");
-      const btnEst = crear("button", "btn-interruptor", c.activa ? "Activa" : "Pausada");
+      const btnEst = crear("button", "btn-interruptor", c.activa ? "Pausar" : "Activar");
       btnEst.type = "button";
       btnEst.setAttribute("aria-pressed", c.activa ? "true" : "false");
+      btnEst.setAttribute("aria-label", `${c.activa ? "Pausar" : "Activar"} colección ${c.nombre}`);
       btnEst.addEventListener("click", () => alternarColeccion(c, btnEst));
+      marcarSoloEscritura(btnEst);
 
       const btnJson = crear("button", "btn btn-terciario", "JSON");
       btnJson.type = "button";
@@ -1042,6 +1234,7 @@
       const btnDel = crear("button", "btn btn-terciario", "Borrar");
       btnDel.type = "button";
       btnDel.addEventListener("click", () => borrarColeccion(c));
+      marcarSoloEscritura(btnDel);
 
       acciones.append(btnEst, btnJson, btnMd, btnAnki, btnDel);
       fila.append(info, acciones);
@@ -1051,8 +1244,9 @@
   }
 
   // ---- Renderizado: Mazos DevCards ------------------------------------------
-  // Envía PUT /api/mazos/{categoria} al pulsar el interruptor Activo/Pausado de una categoría DevCards.
+  // Envía PUT /api/mazos/{categoria} al pulsar el botón Activar/Pausar de una categoría DevCards.
   async function alternarMazo(mazo, btn) {
+    if (esModoVisitante()) return;
     const nuevoEstado = !mazo.activo;
     btn.disabled = true;
     try {
@@ -1071,7 +1265,7 @@
         mostrarAvisoGlobal(err.message || "No se pudo actualizar el mazo.", true);
       }
     } finally {
-      btn.disabled = false;
+      if (!esModoVisitante()) btn.disabled = false;
     }
   }
 
@@ -1080,7 +1274,7 @@
     mazosCache = mazos;
     const totalTarjetas = mazos.reduce((acc, m) => acc + Number(m.tarjetas || 0), 0);
     const totalActivos = mazos.filter((m) => m.activo).length;
-    el("resumen-mazos").textContent = `${totalActivos} activo(s) de ${mazos.length} · ${totalTarjetas.toLocaleString("es")} tarjetas`;
+    el("resumen-mazos").textContent = `${pluralizar(totalActivos, "activo", "activos")} de ${mazos.length} · ${totalTarjetas.toLocaleString("es")} tarjetas`;
 
     const cont = el("lista-mazos");
     if (!forzar && contieneFoco(cont)) {
@@ -1100,12 +1294,17 @@
     const nodos = filtrados.map((m) => {
       const fila = crear("div", "item-mazo");
       const info = crear("div", "mazo-info");
-      info.appendChild(crear("div", "mazo-nombre", m.categoria));
+      const nombreFila = crear("div", "mazo-nombre-fila");
+      nombreFila.appendChild(crear("span", "mazo-nombre", m.categoria));
+      if (m.activo) {
+        nombreFila.appendChild(crear("span", "pildora pildora-ok", "Activo"));
+      }
+      info.appendChild(nombreFila);
       info.appendChild(
         crear("div", "mazo-cifras", `${m.introducidas} / ${m.tarjetas} tarjetas vistas`)
       );
 
-      const btn = crear("button", "btn-interruptor", m.activo ? "Activo" : "Pausado");
+      const btn = crear("button", "btn-interruptor", m.activo ? "Pausar" : "Activar");
       btn.type = "button";
       btn.setAttribute("aria-pressed", m.activo ? "true" : "false");
       btn.setAttribute(
@@ -1113,6 +1312,7 @@
         `${m.activo ? "Pausar" : "Activar"} mazo ${m.categoria}`
       );
       btn.addEventListener("click", () => alternarMazo(m, btn));
+      marcarSoloEscritura(btn);
 
       fila.append(info, btn);
       return fila;
@@ -1132,9 +1332,9 @@
 
     const nodos = entradas.map((b) => {
       const li = crear("li", "item-bitacora");
-      li.appendChild(crear("span", claseTipoBitacora(b.tipo), b.tipo));
+      li.appendChild(crear("span", claseTipoBitacora(b.tipo), etiquetaTipoBitacora(b.tipo)));
       li.appendChild(crear("span", "bitacora-hora", formatearFecha(b.fecha)));
-      li.appendChild(crear("p", "bitacora-detalle", b.detalle));
+      li.appendChild(crearFormateado("p", "bitacora-detalle", b.detalle));
       return li;
     });
     lista.replaceChildren(...nodos);
@@ -1143,6 +1343,7 @@
   // ---- Acciones principales -------------------------------------------------
   // Fuerza una ronda inmediata del agente (POST /api/ciclo) para la demostración en vivo sin esperar al reloj.
   async function ejecutarCicloAhora() {
+    if (esModoVisitante()) return;
     const btn = el("btn-ciclo");
     btn.disabled = true;
     try {
@@ -1153,7 +1354,7 @@
       );
       const creadas = Array.isArray(res.preguntas_creadas) ? res.preguntas_creadas.length : 0;
       mostrarAvisoGlobal(
-        `Ciclo ejecutado: ${creadas} pregunta(s) nueva(s), ${res.pendientes} pendiente(s), ${res.vencidos} tema(s) vencido(s).`
+        `Ciclo ejecutado: ${pluralizar(creadas, "pregunta nueva", "preguntas nuevas")}, ${pluralizar(res.pendientes, "pendiente", "pendientes")}, ${pluralizar(res.vencidos, "tema vencido", "temas vencidos")}.`
       );
       await cargarTodo(true);
     } catch (err) {
@@ -1161,13 +1362,14 @@
         mostrarAvisoGlobal(err.message || "Error al ejecutar el ciclo.", true);
       }
     } finally {
-      btn.disabled = false;
+      if (!esModoVisitante()) btn.disabled = false;
     }
   }
 
   // Procesa el formulario de "Mis temas" validando nombre >= 2 letras y enviando POST /api/temas.
   async function manejarAgregarTema(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const inputNombre = el("tema-nombre");
     const inputNotas = el("tema-notas");
     const selectCol = el("tema-coleccion");
@@ -1211,7 +1413,7 @@
           estadoInline.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
 
@@ -1220,6 +1422,7 @@
 
   async function manejarEstudiarCodigo(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const titulo = el("codigo-titulo").value.trim();
     const lenguaje = el("codigo-lenguaje").value;
     const coleccion = el("codigo-coleccion").value.trim() || "Código estudiado";
@@ -1243,8 +1446,8 @@
         el("codigo-titulo").value = "";
         el("codigo-texto").value = "";
         const n = Array.isArray(res.creadas) ? res.creadas.length : 0;
-        estado.textContent = `${n} ficha(s) de código creadas (${res.fuente}).`;
-        mostrarAvisoGlobal(`${n} ficha(s) de código listas para estudiar.`);
+        estado.textContent = `${pluralizar(n, "ficha", "fichas")} de código ${n === 1 ? "creada" : "creadas"} (${formatearEvaluador(res.fuente)}).`;
+        mostrarAvisoGlobal(`${pluralizar(n, "ficha", "fichas")} de código ${n === 1 ? "lista" : "listas"} para estudiar.`);
         await cargarTodo(true);
       } catch (err) {
         if (err.status !== 401) {
@@ -1254,7 +1457,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1262,6 +1465,7 @@
 
   async function manejarIngestarMaterial(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const titulo = el("material-titulo").value.trim();
     const coleccion = el("material-coleccion").value.trim() || "Material de estudio";
     const contenido = el("material-texto").value;
@@ -1284,8 +1488,8 @@
         el("material-titulo").value = "";
         el("material-texto").value = "";
         const n = Array.isArray(res.creadas) ? res.creadas.length : 0;
-        estado.textContent = `${n} ficha(s) generadas (${res.fuente}).`;
-        mostrarAvisoGlobal(`${n} ficha(s) de estudio añadidas.`);
+        estado.textContent = `${pluralizar(n, "ficha", "fichas")} ${n === 1 ? "generada" : "generadas"} (${formatearEvaluador(res.fuente)}).`;
+        mostrarAvisoGlobal(`${pluralizar(n, "ficha", "fichas")} de estudio ${n === 1 ? "añadida" : "añadidas"}.`);
         await cargarTodo(true);
       } catch (err) {
         if (err.status !== 401) {
@@ -1295,7 +1499,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1303,6 +1507,7 @@
 
   async function manejarCrearColeccion(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const nombre = el("coleccion-nombre").value.trim();
     const descripcion = el("coleccion-desc").value.trim();
     const btn = el("btn-crear-coleccion");
@@ -1331,7 +1536,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1339,6 +1544,7 @@
 
   async function manejarImportarMazo(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const formato = el("importar-formato").value;
     const nombreColeccion = el("importar-nombre").value.trim();
     const datos = el("importar-datos").value;
@@ -1358,8 +1564,9 @@
         el("importar-datos").value = "";
         el("importar-nombre").value = "";
         const n = Array.isArray(res.importados) ? res.importados.length : 0;
-        estado.textContent = `Importadas ${n} ficha(s) (${res.omitidos} omitida(s)).`;
-        mostrarAvisoGlobal(`Importación completada: ${n} ficha(s).`);
+        const omit = Number(res.omitidos || 0);
+        estado.textContent = `${n === 1 ? "Importada" : "Importadas"} ${pluralizar(n, "ficha", "fichas")} (${omit} ${omit === 1 ? "omitida" : "omitidas"}).`;
+        mostrarAvisoGlobal(`Importación completada: ${pluralizar(n, "ficha", "fichas")}.`);
         await cargarTodo(true);
       } catch (err) {
         if (err.status !== 401) {
@@ -1369,7 +1576,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1378,13 +1585,13 @@
   function renderizarPlanYSimulacros(plan, examenes) {
     if (plan && el("badge-meta-hoy")) {
       el("badge-meta-hoy").textContent = `${plan.respondidas_hoy} / ${plan.meta_diaria} hoy`;
-      el("plan-recomendacion").textContent = plan.recomendacion || "";
+      poblarTextoFormateado(el("plan-recomendacion"), plan.recomendacion || "");
       el("plan-barra").style.width = `${plan.progreso_meta_pct || 0}%`;
       el("plan-barra-wrap").setAttribute("aria-valuenow", String(plan.progreso_meta_pct || 0));
       const grid = el("plan-pronostico");
       if (grid && Array.isArray(plan.pronostico_7_dias)) {
         const nodos = plan.pronostico_7_dias.map((d, idx) =>
-          crear("span", "pildora pildora-neutra", `${idx === 0 ? "Hoy" : d.fecha.slice(5)}: ${d.vencen}`)
+          crear("span", "pildora pildora-neutra", `${idx === 0 ? "Hoy" : formatearDiaMes(d.fecha)}: ${d.vencen}`)
         );
         grid.replaceChildren(...nodos);
       }
@@ -1410,6 +1617,7 @@
 
   async function manejarEstudiarDiff(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const titulo = el("diff-titulo").value.trim();
     const coleccion = el("diff-coleccion").value.trim() || "Cambios Git (Diff)";
     const diffTexto = el("diff-texto").value;
@@ -1429,8 +1637,8 @@
         el("diff-titulo").value = "";
         el("diff-texto").value = "";
         const n = Array.isArray(res.creadas) ? res.creadas.length : 0;
-        estado.textContent = `${n} ficha(s) extraídas del diff (${res.fuente}).`;
-        mostrarAvisoGlobal(`${n} ficha(s) de diff guardadas.`);
+        estado.textContent = `${pluralizar(n, "ficha", "fichas")} ${n === 1 ? "extraída" : "extraídas"} del diff (${formatearEvaluador(res.fuente)}).`;
+        mostrarAvisoGlobal(`${pluralizar(n, "ficha", "fichas")} de diff ${n === 1 ? "guardada" : "guardadas"}.`);
         await cargarTodo(true);
       } catch (err) {
         if (err.status !== 401) {
@@ -1440,7 +1648,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1448,6 +1656,7 @@
 
   async function manejarIniciarSimulacro(evento) {
     evento.preventDefault();
+    if (esModoVisitante()) return;
     const titulo = el("sim-titulo").value.trim() || "Simulacro rápido";
     const cantidad = Number(el("sim-cantidad").value || 5);
     const soloBrechas = Boolean(el("sim-solo-brechas").checked);
@@ -1465,8 +1674,8 @@
           enviar
         );
         const n = Array.isArray(res.preguntas) ? res.preguntas.length : 0;
-        estado.textContent = `Simulacro creado con ${n} pregunta(s) en «Estudiar».`;
-        mostrarAvisoGlobal(`Simulacro «${titulo}» listo (${n} preguntas).`);
+        estado.textContent = `Simulacro creado con ${pluralizar(n, "pregunta", "preguntas")} en «Estudiar».`;
+        mostrarAvisoGlobal(`Simulacro «${titulo}» listo (${pluralizar(n, "pregunta", "preguntas")}).`);
         await cargarTodo(true);
       } catch (err) {
         if (err.status !== 401) {
@@ -1476,7 +1685,7 @@
           estado.textContent = "";
         }
       } finally {
-        btn.disabled = false;
+        if (!esModoVisitante()) btn.disabled = false;
       }
     };
     await enviar();
@@ -1532,16 +1741,52 @@
     }
   }
 
-  // Conecta todos los eventos de botones y formularios al cargar la página y arranca el refresco de 5 segundos.
+  // Arranca el refresco periódico solo mientras la pestaña está visible.
+  function iniciarRefresco() {
+    if (idIntervaloRefresco !== null || document.visibilityState === "hidden") return;
+    idIntervaloRefresco = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        cargarTodo(false);
+      }
+    }, INTERVALO_REFRESCO_MS);
+  }
+
+  // Detiene el refresco periódico cuando la pestaña queda oculta.
+  function detenerRefresco() {
+    if (idIntervaloRefresco !== null) {
+      clearInterval(idIntervaloRefresco);
+      idIntervaloRefresco = null;
+    }
+  }
+
+  // Pausa o reanuda las peticiones periódicas según la visibilidad de la pestaña.
+  function manejarCambioVisibilidad() {
+    if (document.visibilityState === "hidden") {
+      detenerRefresco();
+    } else {
+      cargarTodo(false);
+      iniciarRefresco();
+    }
+  }
+
+  // Conecta todos los eventos de botones y formularios al cargar la página y arranca el refresco controlado por visibilidad.
   function iniciar() {
     el("btn-ciclo").addEventListener("click", ejecutarCicloAhora);
     el("btn-token").addEventListener("click", () => abrirDialogoToken(""));
+    if (el("btn-tengo-clave")) {
+      el("btn-tengo-clave").addEventListener("click", () => abrirDialogoToken(""));
+    }
     el("btn-cerrar-token").addEventListener("click", cerrarDialogoToken);
     el("btn-limpiar-token").addEventListener("click", () => {
       guardarToken("");
+      accesoAbiertoVerificado = false;
+      editandoTemaId = null;
+      confirmandoBorradoId = null;
       el("input-token").value = "";
+      aplicarModoVisitante();
       mostrarAvisoGlobal("Clave borrada de este navegador.");
       cerrarDialogoToken();
+      cargarTodo(true);
     });
     el("form-token").addEventListener("submit", manejarEnvioToken);
     el("form-tema").addEventListener("submit", manejarAgregarTema);
@@ -1574,10 +1819,10 @@
       renderizarMazos(mazosCache, true);
     });
 
+    aplicarModoVisitante();
+    document.addEventListener("visibilitychange", manejarCambioVisibilidad);
     cargarTodo(true);
-    setInterval(() => {
-      cargarTodo(false);
-    }, INTERVALO_REFRESCO_MS);
+    iniciarRefresco();
   }
 
   document.addEventListener("DOMContentLoaded", iniciar);

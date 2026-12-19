@@ -22,9 +22,16 @@
         </div>
 
         <div class="cabecera-acciones">
-          <button type="button" id="btn-ciclo" class="btn btn-primario">Ejecutar un ciclo ahora</button>
+          <button type="button" id="btn-ciclo" class="btn btn-primario" data-requiere-clave="1">Ejecutar un ciclo ahora</button>
           <button type="button" id="btn-token" class="btn btn-secundario">Clave de acceso</button>
         </div>
+      </div>
+
+      <div id="aviso-visitante" class="aviso-visitante" role="region" aria-label="Modo lectura" hidden>
+        <p class="aviso-visitante-texto">
+          <strong>Modo lectura:</strong> Estás viendo el agente en modo demostración. Solo su dueña puede responder, activar mazos o agregar temas.
+        </p>
+        <button type="button" id="btn-tengo-clave" class="btn btn-secundario">Tengo la clave</button>
       </div>
 
       <dl class="metricas-agente" aria-label="Estado técnico del agente">
@@ -133,6 +140,7 @@
       </div>
     </section>
 
+    <div class="columna-panel columna-principal">
     <!-- 3. MIS TEMAS, CÓDIGO Y MATERIAL -->
     <section id="seccion-temas" class="panel" aria-labelledby="titulo-temas">
       <div class="panel-cabecera">
@@ -152,7 +160,7 @@
           <div class="campo">
             <label for="tema-nombre">Nombre del tema</label>
             <input id="tema-nombre" name="nombre" type="text" minlength="2" maxlength="200" required
-                   placeholder="Ej. Índices B-Tree en PostgreSQL">
+                   placeholder="Ej. Índices en PostgreSQL">
           </div>
           <div class="campo">
             <label for="tema-coleccion">Colección (opcional)</label>
@@ -166,7 +174,7 @@
                       placeholder="Escribe definiciones o puntos clave. El agente usará estas notas para preguntarte."></textarea>
           </div>
           <div class="fila-acciones-form">
-            <button type="submit" id="btn-agregar-tema" class="btn btn-primario">Agregar tema</button>
+            <button type="submit" id="btn-agregar-tema" class="btn btn-primario" data-requiere-clave="1">Agregar tema</button>
             <p id="estado-form-tema" class="estado-inline" role="status" aria-live="polite"></p>
           </div>
         </form>
@@ -177,7 +185,7 @@
           <div class="fila-doble">
             <div class="campo">
               <label for="codigo-titulo">Título (opcional)</label>
-              <input id="codigo-titulo" type="text" maxlength="200" placeholder="Ej. Validador JWT en FastAPI">
+              <input id="codigo-titulo" type="text" maxlength="200" placeholder="Ej. Validador JWT">
             </div>
             <div class="campo">
               <label for="codigo-lenguaje">Lenguaje (opcional)</label>
@@ -203,7 +211,7 @@
                       placeholder="Pega aquí una función, consulta SQL o algoritmo que quieras dominar..."></textarea>
           </div>
           <div class="fila-acciones-form">
-            <button type="submit" id="btn-estudiar-codigo" class="btn btn-primario">Descomponer código en fichas</button>
+            <button type="submit" id="btn-estudiar-codigo" class="btn btn-primario" data-requiere-clave="1">Descomponer código en fichas</button>
             <p id="estado-form-codigo" class="estado-inline" role="status" aria-live="polite"></p>
           </div>
         </form>
@@ -214,7 +222,7 @@
           <div class="fila-doble">
             <div class="campo">
               <label for="material-titulo">Título del documento (opcional)</label>
-              <input id="material-titulo" type="text" maxlength="200" placeholder="Ej. Resumen Redes TCP/IP">
+              <input id="material-titulo" type="text" maxlength="200" placeholder="Ej. Redes TCP/IP">
             </div>
             <div class="campo">
               <label for="material-coleccion">Colección destino</label>
@@ -227,7 +235,7 @@
                       placeholder="Pega apuntes de clase, encabezados ## en Markdown o listas de conceptos..."></textarea>
           </div>
           <div class="fila-acciones-form">
-            <button type="submit" id="btn-ingestar-material" class="btn btn-primario">Generar fichas de estudio</button>
+            <button type="submit" id="btn-ingestar-material" class="btn btn-primario" data-requiere-clave="1">Generar fichas de estudio</button>
             <p id="estado-form-material" class="estado-inline" role="status" aria-live="polite"></p>
           </div>
         </form>
@@ -238,7 +246,7 @@
           <div class="fila-doble">
             <div class="campo">
               <label for="diff-titulo">Título del cambio o PR (opcional)</label>
-              <input id="diff-titulo" type="text" maxlength="200" placeholder="Ej. Fix autenticación JWT">
+              <input id="diff-titulo" type="text" maxlength="200" placeholder="Ej. Cambio en JWT">
             </div>
             <div class="campo">
               <label for="diff-coleccion">Colección destino</label>
@@ -248,10 +256,10 @@
           <div class="campo">
             <label for="diff-texto">Salida de git diff (15 a 30 000 caracteres)</label>
             <textarea id="diff-texto" class="codigo-input" rows="5" minlength="15" maxlength="30000" required
-                      placeholder="Pega aquí la salida de `git diff` para estudiar los cambios reales..."></textarea>
+                      placeholder="Pega aquí la salida de git diff para estudiar los cambios..."></textarea>
           </div>
           <div class="fila-acciones-form">
-            <button type="submit" id="btn-estudiar-diff" class="btn btn-primario">Extraer fichas del diff</button>
+            <button type="submit" id="btn-estudiar-diff" class="btn btn-primario" data-requiere-clave="1">Extraer fichas del diff</button>
             <p id="estado-form-diff" class="estado-inline" role="status" aria-live="polite"></p>
           </div>
         </form>
@@ -260,7 +268,7 @@
       <div class="barra-filtros-temas">
         <div class="campo">
           <label for="filtro-temas">Buscar en mis temas</label>
-          <input id="filtro-temas" type="search" placeholder="Filtrar por título, notas, lenguaje o etiqueta...">
+          <input id="filtro-temas" type="search" placeholder="Buscar título, nota o etiqueta">
         </div>
         <div class="campo">
           <label for="filtro-temas-tipo">Tipo</label>
@@ -290,15 +298,15 @@
         <div class="fila-doble">
           <div class="campo">
             <label for="coleccion-nombre">Nueva colección</label>
-            <input id="coleccion-nombre" type="text" minlength="2" maxlength="120" required placeholder="Ej. Arquitectura Cloud">
+            <input id="coleccion-nombre" type="text" minlength="2" maxlength="120" required placeholder="Ej. Backend Cloud">
           </div>
           <div class="campo">
             <label for="coleccion-desc">Descripción (opcional)</label>
-            <input id="coleccion-desc" type="text" maxlength="500" placeholder="Notas del semestre o proyecto">
+            <input id="coleccion-desc" type="text" maxlength="500" placeholder="Ej. Notas del curso">
           </div>
         </div>
         <div class="fila-acciones-form">
-          <button type="submit" id="btn-crear-coleccion" class="btn btn-primario">Crear colección</button>
+          <button type="submit" id="btn-crear-coleccion" class="btn btn-primario" data-requiere-clave="1">Crear colección</button>
           <button type="button" id="btn-toggle-importar" class="btn btn-secundario" aria-expanded="false" aria-controls="panel-importar">Importar mazo</button>
           <p id="estado-form-coleccion" class="estado-inline" role="status" aria-live="polite"></p>
         </div>
@@ -316,7 +324,7 @@
             </div>
             <div class="campo">
               <label for="importar-nombre">Nombre destino (opcional)</label>
-              <input id="importar-nombre" type="text" maxlength="120" placeholder="Usa el del archivo si se omite">
+              <input id="importar-nombre" type="text" maxlength="120" placeholder="Usa el del archivo">
             </div>
           </div>
           <div class="campo">
@@ -324,7 +332,7 @@
             <textarea id="importar-datos" class="codigo-input" rows="4" required placeholder="Pega aquí el JSON o Markdown exportado..."></textarea>
           </div>
           <div class="fila-acciones-form">
-            <button type="submit" id="btn-ejecutar-importar" class="btn btn-primario">Importar ahora</button>
+            <button type="submit" id="btn-ejecutar-importar" class="btn btn-primario" data-requiere-clave="1">Importar ahora</button>
             <p id="estado-form-importar" class="estado-inline" role="status" aria-live="polite"></p>
           </div>
         </form>
@@ -334,7 +342,9 @@
         <p class="estado-vacio">Sin colecciones creadas todavía.</p>
       </div>
     </section>
+    </div>
 
+    <div class="columna-panel columna-secundaria">
     <!-- 5. SIMULACRO Y PLAN DIARIO (v3.0) -->
     <section id="seccion-simulacro" class="panel" aria-labelledby="titulo-simulacro">
       <div class="panel-cabecera">
@@ -354,7 +364,7 @@
         <div class="fila-doble">
           <div class="campo">
             <label for="sim-titulo">Nombre del simulacro</label>
-            <input id="sim-titulo" type="text" maxlength="160" value="Simulacro rápido" placeholder="Ej. Entrevista Python">
+            <input id="sim-titulo" type="text" maxlength="160" value="Simulacro rápido" placeholder="Ej. Repaso Python">
           </div>
           <div class="campo">
             <label for="sim-cantidad">Preguntas (1–20)</label>
@@ -365,7 +375,7 @@
           <label class="check-inline">
             <input id="sim-solo-brechas" type="checkbox"> Solo temas difíciles / brechas
           </label>
-          <button type="submit" id="btn-iniciar-simulacro" class="btn btn-primario">Iniciar simulacro</button>
+          <button type="submit" id="btn-iniciar-simulacro" class="btn btn-primario" data-requiere-clave="1">Iniciar simulacro</button>
           <p id="estado-form-simulacro" class="estado-inline" role="status" aria-live="polite"></p>
         </div>
       </form>
@@ -385,15 +395,16 @@
 
       <div class="campo campo-busqueda">
         <label for="filtro-mazos">Filtrar categorías</label>
-        <input id="filtro-mazos" type="search" placeholder="Buscar por nombre (ej. Python, SQL, Docker)...">
+        <input id="filtro-mazos" type="search" placeholder="Ej. Python, SQL, Docker">
       </div>
 
       <div id="lista-mazos" class="lista-mazos">
         <p class="estado-vacio">Cargando mazos...</p>
       </div>
     </section>
+    </div>
 
-    <!-- 6. BITÁCORA DEL AGENTE -->
+    <!-- 7. BITÁCORA DEL AGENTE -->
     <section id="seccion-bitacora" class="panel panel-ancho" aria-labelledby="titulo-bitacora">
       <div class="panel-cabecera">
         <h2 id="titulo-bitacora">Bitácora del agente</h2>
@@ -432,8 +443,8 @@
       </div>
       <p id="error-token" class="mensaje-error" role="alert" hidden></p>
       <div class="dialogo-botones">
-        <button type="submit" id="btn-guardar-token" class="btn btn-primario">Verificar y guardar</button>
-        <button type="button" id="btn-limpiar-token" class="btn btn-secundario">Borrar clave guardada</button>
+        <button type="submit" id="btn-guardar-token" class="btn btn-primario">Guardar</button>
+        <button type="button" id="btn-limpiar-token" class="btn btn-secundario">Borrar clave</button>
         <button type="button" id="btn-cerrar-token" class="btn btn-terciario">Cancelar</button>
       </div>
     </form>
